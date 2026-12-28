@@ -23,7 +23,10 @@ impl RateLimiter {
         let now = Instant::now();
         let cutoff = now.checked_sub(self.window_duration).unwrap_or(now);
 
-        let entry = self.windows.entry(key.to_string()).or_insert_with(|| Mutex::new(Vec::new()));
+        let entry = self
+            .windows
+            .entry(key.to_string())
+            .or_insert_with(|| Mutex::new(Vec::new()));
         let mut timestamps = entry.value().lock().unwrap();
 
         // Retain only timestamps within the active sliding window

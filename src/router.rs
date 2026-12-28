@@ -6,9 +6,9 @@ use axum::{
 use std::sync::Arc;
 use tower_http::cors::{Any, CorsLayer};
 
-use crate::AppState;
 use crate::health::{liveness, readiness};
 use crate::proxy::{handle_chat_completions, handle_messages};
+use crate::AppState;
 
 async fn metrics_handler(State(app_state): State<Arc<AppState>>) -> String {
     app_state.metrics.render()

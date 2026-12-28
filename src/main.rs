@@ -12,9 +12,10 @@ use ferrum::AppState;
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // 1. Initialize logging
-    let filter = EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| EnvFilter::new(std::env::var("FERRUM_LOG_LEVEL").unwrap_or_else(|_| "info".to_string())));
-    
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+        EnvFilter::new(std::env::var("FERRUM_LOG_LEVEL").unwrap_or_else(|_| "info".to_string()))
+    });
+
     tracing_subscriber::registry()
         .with(fmt::layer())
         .with(filter)
@@ -23,9 +24,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     info!("Starting Ferrum — High-Performance Rust AI Gateway");
 
     // 2. Load configuration
-    let config_path = std::env::var("FERRUM_CONFIG_PATH").unwrap_or_else(|_| "ferrum.toml".to_string());
+    let config_path =
+        std::env::var("FERRUM_CONFIG_PATH").unwrap_or_else(|_| "ferrum.toml".to_string());
     let config = AppConfig::load(&config_path).unwrap_or_else(|e| {
-        warn!("Failed to load config from {}: {}. Using default values.", config_path, e);
+        warn!(
+            "Failed to load config from {}: {}. Using default values.",
+            config_path, e
+        );
         // Fallback or exit
         panic!("Configuration loading failed: {}", e);
     });
@@ -40,7 +45,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         .build()?;
 
     // 4. Initialize shared state
-    let rate_limiter = RateLimiter::new(config.rate_limit.requests_per_minute, config.rate_limit.window_secs);
+    let rate_limiter = RateLimiter::new(
+        config.rate_limit.requests_per_minute,
+        config.rate_limit.window_secs,
+    );
     let metrics = MetricsCollector::new();
 
     let app_state = Arc::new(AppState {

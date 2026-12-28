@@ -5,21 +5,23 @@ async fn test_live_groq_completions_if_key_available() {
     let key = match env::var("GROQ_API_KEY") {
         Ok(k) if !k.is_empty() && k != "your_groq_key_here" => k,
         _ => {
-            println!("Skipping live Groq integration test: GROQ_API_KEY environment variable not set.");
+            println!(
+                "Skipping live Groq integration test: GROQ_API_KEY environment variable not set."
+            );
             return;
         }
     };
 
     println!("Running live Groq integration test...");
     // Let's spin up our gateway with default configuration and test against it!
-    use std::collections::HashMap;
-    use std::sync::Arc;
-    use tokio::net::TcpListener;
-    use ferrum::config::{AppConfig, ProviderConfig, ServerConfig, RateLimitConfig, MetricsConfig};
+    use ferrum::config::{AppConfig, MetricsConfig, ProviderConfig, RateLimitConfig, ServerConfig};
     use ferrum::middleware::metrics::MetricsCollector;
     use ferrum::middleware::rate_limit::RateLimiter;
     use ferrum::router::create_router;
     use ferrum::AppState;
+    use std::collections::HashMap;
+    use std::sync::Arc;
+    use tokio::net::TcpListener;
 
     let mut providers = HashMap::new();
     providers.insert(
@@ -83,7 +85,9 @@ async fn test_live_groq_completions_if_key_available() {
 
     assert_eq!(res.status(), 200);
     let res_json: serde_json::Value = res.json().await.unwrap();
-    let content = res_json["choices"][0]["message"]["content"].as_str().unwrap();
+    let content = res_json["choices"][0]["message"]["content"]
+        .as_str()
+        .unwrap();
     println!("Response content: {}", content);
     assert!(!content.is_empty());
 }

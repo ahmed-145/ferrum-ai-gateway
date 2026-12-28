@@ -10,9 +10,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tracing::{error, info, warn};
 
-use crate::AppState;
 use crate::middleware::auth::ClientAuth;
 use crate::providers::{anthropic, extract_provider_and_model, ProviderKind};
+use crate::AppState;
 
 #[derive(serde::Deserialize)]
 struct ChatCompletionRequestHelper {
@@ -86,7 +86,8 @@ pub async fn handle_chat_completions(
     }
 
     // 4. Fallback and retry loop
-    let Some(mut provider_config) = app_state.config.providers.get(current_provider.as_str()) else {
+    let Some(mut provider_config) = app_state.config.providers.get(current_provider.as_str())
+    else {
         return (
             StatusCode::BAD_REQUEST,
             format!("Provider {} not configured", current_provider.as_str()),
@@ -139,7 +140,10 @@ pub async fn handle_chat_completions(
                 Err(e) => {
                     return (
                         StatusCode::BAD_REQUEST,
-                        format!("Failed to parse OpenAI request for Anthropic translation: {}", e),
+                        format!(
+                            "Failed to parse OpenAI request for Anthropic translation: {}",
+                            e
+                        ),
                     )
                         .into_response();
                 }
@@ -153,7 +157,11 @@ pub async fn handle_chat_completions(
                     target_body = serde_json::to_vec(&val).unwrap();
                 }
                 Err(e) => {
-                    return (StatusCode::BAD_REQUEST, format!("Invalid request body: {}", e)).into_response();
+                    return (
+                        StatusCode::BAD_REQUEST,
+                        format!("Invalid request body: {}", e),
+                    )
+                        .into_response();
                 }
             }
         }
@@ -189,33 +197,46 @@ pub async fn handle_chat_completions(
                     if current_provider == ProviderKind::Anthropic {
                         if is_streaming {
                             let mut translator = anthropic::AnthropicStreamTranslator::new();
-                            let mapped_stream = response.bytes_stream().map(move |chunk_result| {
-                                match chunk_result {
-                                    Ok(chunk) => {
-                                        let lines = translator.process_chunk(&chunk);
-                                        Ok::<_, std::io::Error>(Bytes::from(lines.join("")))
-                                    }
-                                    Err(e) => Err(std::io::Error::other(e)),
-                                }
-                            });
+                            let mapped_stream =
+                                response.bytes_stream().map(
+                                    move |chunk_result| match chunk_result {
+                                        Ok(chunk) => {
+                                            let lines = translator.process_chunk(&chunk);
+                                            Ok::<_, std::io::Error>(Bytes::from(lines.join("")))
+                                        }
+                                        Err(e) => Err(std::io::Error::other(e)),
+                                    },
+                                );
 
                             let mut res = Response::new(Body::from_stream(mapped_stream));
-                            res.headers_mut().insert("content-type", "text/event-stream".parse().unwrap());
-                            res.headers_mut().insert("cache-control", "no-cache".parse().unwrap());
-                            res.headers_mut().insert("connection", "keep-alive".parse().unwrap());
+                            res.headers_mut()
+                                .insert("content-type", "text/event-stream".parse().unwrap());
+                            res.headers_mut()
+                                .insert("cache-control", "no-cache".parse().unwrap());
+                            res.headers_mut()
+                                .insert("connection", "keep-alive".parse().unwrap());
                             return res;
                         } else {
                             // Unary Anthropic response translation
                             match response.json::<anthropic::AnthropicResponse>().await {
                                 Ok(anth_resp) => {
                                     let openai_resp = anthropic::translate_response(anth_resp);
-                                    let mut res = Response::new(Body::from(serde_json::to_vec(&openai_resp).unwrap()));
-                                    res.headers_mut().insert("content-type", "application/json".parse().unwrap());
+                                    let mut res = Response::new(Body::from(
+                                        serde_json::to_vec(&openai_resp).unwrap(),
+                                    ));
+                                    res.headers_mut().insert(
+                                        "content-type",
+                                        "application/json".parse().unwrap(),
+                                    );
                                     return res;
                                 }
                                 Err(e) => {
                                     error!("Failed to parse Anthropic response: {}", e);
-                                    return (StatusCode::BAD_GATEWAY, "Failed to parse provider response").into_response();
+                                    return (
+                                        StatusCode::BAD_GATEWAY,
+                                        "Failed to parse provider response",
+                                    )
+                                        .into_response();
                                 }
                             }
                         }
@@ -233,9 +254,9 @@ pub async fn handle_chat_completions(
                             }
                         }
 
-                        let res_stream = response.bytes_stream().map(|chunk_result| {
-                            chunk_result.map_err(std::io::Error::other)
-                        });
+                        let res_stream = response
+                            .bytes_stream()
+                            .map(|chunk_result| chunk_result.map_err(std::io::Error::other));
 
                         return res_builder.body(Body::from_stream(res_stream)).unwrap();
                     }
@@ -258,16 +279,28 @@ pub async fn handle_chat_completions(
                             status_u16,
                             start_time.elapsed(),
                         );
-                        return (StatusCode::from_u16(status_u16).unwrap_or(StatusCode::BAD_GATEWAY),
-                            format!("Upstream returned non-retryable status {}", status_u16))
+                        return (
+                            StatusCode::from_u16(status_u16).unwrap_or(StatusCode::BAD_GATEWAY),
+                            format!("Upstream returned non-retryable status {}", status_u16),
+                        )
                             .into_response();
                     }
-                    (status, format!("Upstream provider returned status {}", status_u16))
+                    (
+                        status,
+                        format!("Upstream provider returned status {}", status_u16),
+                    )
                 }
             }
             Err(e) => {
-                error!("Connection to provider {} failed: {}", current_provider.as_str(), e);
-                (StatusCode::BAD_GATEWAY, format!("Failed to reach upstream provider: {}", e))
+                error!(
+                    "Connection to provider {} failed: {}",
+                    current_provider.as_str(),
+                    e
+                );
+                (
+                    StatusCode::BAD_GATEWAY,
+                    format!("Failed to reach upstream provider: {}", e),
+                )
             }
         };
 
@@ -277,7 +310,12 @@ pub async fn handle_chat_completions(
 
         if attempt <= max_retries {
             // Exponential backoff with jitter per FR-4
-            let backoff_ms = app_state.config.fallback.as_ref().map(|f| f.backoff_ms).unwrap_or(500);
+            let backoff_ms = app_state
+                .config
+                .fallback
+                .as_ref()
+                .map(|f| f.backoff_ms)
+                .unwrap_or(500);
             let base_delay = backoff_ms * 2u64.pow(attempt - 1);
             // Jitter: ±25% of base delay using time-based entropy
             let jitter_range = base_delay / 4;
@@ -286,7 +324,9 @@ pub async fn handle_chat_completions(
                 .unwrap_or_default()
                 .subsec_nanos() as u64;
             let jitter = time_entropy % (jitter_range.max(1) * 2);
-            let sleep_ms = base_delay.saturating_sub(jitter_range).saturating_add(jitter);
+            let sleep_ms = base_delay
+                .saturating_sub(jitter_range)
+                .saturating_add(jitter);
             let sleep_duration = Duration::from_millis(sleep_ms);
             warn!(
                 "Retrying provider {} in {}ms with jitter (attempt {}/{})",
@@ -297,8 +337,14 @@ pub async fn handle_chat_completions(
             );
             tokio::time::sleep(sleep_duration).await;
         } else {
-            if let Some((provider, model, config, headers)) = fallbacks.as_mut().and_then(Iterator::next) {
-                warn!("Falling back to provider {} model {}", provider.as_str(), model);
+            if let Some((provider, model, config, headers)) =
+                fallbacks.as_mut().and_then(Iterator::next)
+            {
+                warn!(
+                    "Falling back to provider {} model {}",
+                    provider.as_str(),
+                    model
+                );
                 current_provider = provider;
                 current_model = model;
                 provider_config = config;
@@ -415,7 +461,11 @@ pub async fn handle_messages(
     let mut body_val: serde_json::Value = match serde_json::from_slice(&body) {
         Ok(v) => v,
         Err(e) => {
-            return (StatusCode::BAD_REQUEST, format!("Invalid JSON request body: {}", e)).into_response();
+            return (
+                StatusCode::BAD_REQUEST,
+                format!("Invalid JSON request body: {}", e),
+            )
+                .into_response();
         }
     };
     body_val["model"] = serde_json::Value::String(current_model.clone());
@@ -451,14 +501,18 @@ pub async fn handle_messages(
                 }
             }
 
-            let res_stream = response.bytes_stream().map(|chunk_result| {
-                chunk_result.map_err(std::io::Error::other)
-            });
+            let res_stream = response
+                .bytes_stream()
+                .map(|chunk_result| chunk_result.map_err(std::io::Error::other));
 
             res_builder.body(Body::from_stream(res_stream)).unwrap()
         }
         Err(e) => {
-            error!("Connection to provider {} failed: {}", current_provider.as_str(), e);
+            error!(
+                "Connection to provider {} failed: {}",
+                current_provider.as_str(),
+                e
+            );
             app_state.metrics.record_request(
                 current_provider.as_str(),
                 &current_model,
@@ -466,7 +520,11 @@ pub async fn handle_messages(
                 502,
                 start_time.elapsed(),
             );
-            (StatusCode::BAD_GATEWAY, format!("Failed to reach upstream provider: {}", e)).into_response()
+            (
+                StatusCode::BAD_GATEWAY,
+                format!("Failed to reach upstream provider: {}", e),
+            )
+                .into_response()
         }
     }
 }

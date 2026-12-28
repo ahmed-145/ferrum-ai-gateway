@@ -1,9 +1,4 @@
-use axum::{
-    body::Body,
-    routing::post,
-    response::Response,
-    Router,
-};
+use axum::{body::Body, response::Response, routing::post, Router};
 use bytes::Bytes;
 use futures_util::StreamExt;
 use std::collections::HashMap;
@@ -11,7 +6,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::net::TcpListener;
 
-use ferrum::config::{AppConfig, ProviderConfig, ServerConfig, RateLimitConfig, MetricsConfig};
+use ferrum::config::{AppConfig, MetricsConfig, ProviderConfig, RateLimitConfig, ServerConfig};
 use ferrum::middleware::metrics::MetricsCollector;
 use ferrum::middleware::rate_limit::RateLimiter;
 use ferrum::router::create_router;
@@ -25,10 +20,12 @@ where
 {
     let app = Router::new().route(
         "/*path",
-        post(move |axum::extract::Path(_path): axum::extract::Path<String>, body: Body| {
-            let handler = handler.clone();
-            async move { handler(body).await }
-        }),
+        post(
+            move |axum::extract::Path(_path): axum::extract::Path<String>, body: Body| {
+                let handler = handler.clone();
+                async move { handler(body).await }
+            },
+        ),
     );
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -43,8 +40,12 @@ async fn test_openai_compatible_stream_passthrough() {
     // 1. Spawn a mock provider server that streams OpenAI-compatible chunks
     let mock_provider_addr = spawn_mock_server(|_body| async {
         let stream = futures_util::stream::iter(vec![
-            Ok::<_, std::io::Error>(Bytes::from("data: {\"choices\":[{\"delta\":{\"content\":\"Hello\"}}]}\n\n")),
-            Ok::<_, std::io::Error>(Bytes::from("data: {\"choices\":[{\"delta\":{\"content\":\" world\"}}]}\n\n")),
+            Ok::<_, std::io::Error>(Bytes::from(
+                "data: {\"choices\":[{\"delta\":{\"content\":\"Hello\"}}]}\n\n",
+            )),
+            Ok::<_, std::io::Error>(Bytes::from(
+                "data: {\"choices\":[{\"delta\":{\"content\":\" world\"}}]}\n\n",
+            )),
             Ok::<_, std::io::Error>(Bytes::from("data: [DONE]\n\n")),
         ]);
         Response::builder()
@@ -119,7 +120,10 @@ async fn test_openai_compatible_stream_passthrough() {
         .unwrap();
 
     assert_eq!(res.status(), 200);
-    assert_eq!(res.headers().get("content-type").unwrap(), "text/event-stream");
+    assert_eq!(
+        res.headers().get("content-type").unwrap(),
+        "text/event-stream"
+    );
 
     // 5. Assert streamed content is correct
     let mut stream = res.bytes_stream();

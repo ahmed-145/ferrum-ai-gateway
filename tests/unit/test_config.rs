@@ -34,7 +34,10 @@ mod tests {
         assert_eq!(config.server.host, "127.0.0.1");
         assert_eq!(config.server.port, 9000);
         assert_eq!(config.server.max_connections, Some(5000));
-        assert_eq!(config.providers.get("openai").unwrap().base_url, "https://api.openai.com/v1");
+        assert_eq!(
+            config.providers.get("openai").unwrap().base_url,
+            "https://api.openai.com/v1"
+        );
         assert_eq!(config.rate_limit.requests_per_minute, 100);
         assert!(config.metrics.enabled);
         assert_eq!(config.metrics.path, "/metrics");

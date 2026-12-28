@@ -43,7 +43,9 @@ impl Histogram {
         self.count.fetch_add(1, Ordering::Relaxed);
         self.sum_micros.fetch_add(micros, Ordering::Relaxed);
 
-        let bucket_thresholds = [0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0];
+        let bucket_thresholds = [
+            0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0,
+        ];
         for (i, &threshold) in bucket_thresholds.iter().enumerate() {
             if secs <= threshold {
                 self.buckets[i].fetch_add(1, Ordering::Relaxed);
@@ -73,12 +75,22 @@ impl MetricsCollector {
         }
     }
 
-    pub fn record_request(&self, provider: &str, model: &str, route: &str, status: u16, duration: Duration) {
+    pub fn record_request(
+        &self,
+        provider: &str,
+        model: &str,
+        route: &str,
+        status: u16,
+        duration: Duration,
+    ) {
         let counter_key = format!(
             "provider=\"{}\",model=\"{}\",route=\"{}\",status=\"{}\"",
             provider, model, route, status
         );
-        let counter_entry = self.request_counters.entry(counter_key).or_insert_with(|| AtomicU64::new(0));
+        let counter_entry = self
+            .request_counters
+            .entry(counter_key)
+            .or_insert_with(|| AtomicU64::new(0));
         counter_entry.value().fetch_add(1, Ordering::Relaxed);
 
         let hist_key = format!(
@@ -93,7 +105,9 @@ impl MetricsCollector {
         let mut out = String::new();
 
         // Render request counters
-        out.push_str("# HELP ferrum_requests_total Total number of API requests routed through Ferrum\n");
+        out.push_str(
+            "# HELP ferrum_requests_total Total number of API requests routed through Ferrum\n",
+        );
         out.push_str("# TYPE ferrum_requests_total counter\n");
         for r in self.request_counters.iter() {
             let labels = r.key();
@@ -106,7 +120,8 @@ impl MetricsCollector {
         out.push_str("# TYPE ferrum_request_duration_seconds histogram\n");
 
         let bucket_thresholds = [
-            "0.001", "0.005", "0.01", "0.025", "0.05", "0.1", "0.25", "0.5", "1.0", "2.5", "5.0", "10.0",
+            "0.001", "0.005", "0.01", "0.025", "0.05", "0.1", "0.25", "0.5", "1.0", "2.5", "5.0",
+            "10.0",
         ];
         for r in self.latency_histograms.iter() {
             let labels = r.key();
@@ -126,8 +141,14 @@ impl MetricsCollector {
                 "ferrum_request_duration_seconds_bucket{{{},le=\"+Inf\"}} {}\n",
                 labels, count
             ));
-            out.push_str(&format!("ferrum_request_duration_seconds_sum{{{}}} {}\n", labels, sum));
-            out.push_str(&format!("ferrum_request_duration_seconds_count{{{}}} {}\n", labels, count));
+            out.push_str(&format!(
+                "ferrum_request_duration_seconds_sum{{{}}} {}\n",
+                labels, sum
+            ));
+            out.push_str(&format!(
+                "ferrum_request_duration_seconds_count{{{}}} {}\n",
+                labels, count
+            ));
         }
 
         out
