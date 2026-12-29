@@ -1,26 +1,28 @@
 # ferrum — High-Performance Rust AI Gateway
 
-> A pure-Rust, OpenAI-compatible API gateway that eliminates proxy overhead in AI-heavy workloads.
+> A pure-Rust, OpenAI-compatible API gateway for routing and streaming model requests.
 > Built on `axum` + `tokio` — no Python, no GC pauses, no GIL.
 
 ---
 
-## Why This Exists
+## Measured performance
 
-Python-based AI gateways (like LiteLLM) introduce meaningful latency in high-concurrency agent loops:
+The 2026-12-29 run used `GOCACHE=/tmp/ferrum-go-cache bash k6/run.sh` on a Lenovo LOQ 15ARP9 with an AMD Ryzen 5 7235HS (4 cores, 8 threads) and 11.4 GiB of OS-visible RAM. Ferrum used the release build.
 
-- The Python **GIL** means only one thread runs at a time — concurrent requests queue up
-- The **cyclic garbage collector** introduces unpredictable stop-the-world pauses mid-stream
-- At 50+ concurrent agent calls, a 7ms gateway overhead compounds into **350ms of pure infrastructure tax per loop iteration**
+These results measure **gateway plus local stub on loopback**, not provider latency. See the [run details and raw k6 summaries](bench/RESULTS.md).
 
-`ferrum` moves the hot path to a compiled Rust binary. Design targets (**not yet measured on this code**: the Python figures come from a third-party analysis, and the ferrum figures are goals from the PRD):
+| Workload | Run | Requests | Mean RPS | p50 (ms) | p95 (ms) | p99 (ms) | Mean (ms) | Max (ms) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| [Steady-state](bench/RESULTS.md#results) | 1 | 1,750,669 | 972.545 | 1.665 | 3.353 | 4.865 | 2.037 | 5325.574 |
+| [Steady-state](bench/RESULTS.md#results) | 2 | 1,760,042 | 977.750 | 1.556 | 3.243 | 4.559 | 1.720 | 19.402 |
+| [Spike](bench/RESULTS.md#results) | 1 | 379,364 | 3160.501 | 781.775 | 3002.270 | 4558.084 | 1102.482 | 5269.843 |
+| [Spike](bench/RESULTS.md#results) | 2 | 388,591 | 3237.273 | 790.461 | 2984.078 | 4314.553 | 1075.148 | 5244.411 |
 
-| Metric | Python Gateway | ferrum (Rust) target | Target improvement |
-|---|---|---|---|
-| P99 request overhead | ~7.5 ms | ~0.08 ms | **93× faster** |
-| Max sustained throughput | ~453 RPS | ~6,782 RPS | **15× higher** |
-| Peak memory (RSS) | ~359 MB | ~32 MB | **11× lower** |
-| P99 tail latency @ 500 RPS | ~90s (queue buildup) | ~1.68s | **54× lower** |
+**Both spike runs failed** the 1,000 ms p99 threshold (k6 exit 99). Both steady-state runs passed. All four runs returned HTTP 200 on every request.
+
+**Steady-state is limited by the script.** With 100 users sleeping 100 ms after each response, even zero latency would allow only 100 / 0.1 = 1,000 RPS. The spike shows achieved throughput under heavier load, averaged across ramps and the hold. It does not establish sustainable capacity at the latency target.
+
+Isolated gateway overhead, maximum sustained throughput, peak RSS and p99 at a fixed 500 RPS are **not yet measured on this code**.
 
 ---
 
@@ -83,7 +85,7 @@ Python-based AI gateways (like LiteLLM) introduce meaningful latency in high-con
 
 **Low-contention rate limiting.** `DashMap` is a sharded concurrent hashmap — reads and writes to different keys never block each other. The sliding window tracks per-key timestamps with a `Mutex<Vec<Instant>>` per bucket. A background tokio task cleans up expired buckets every 60 seconds to prevent memory growth.
 
-**Deterministic memory.** Rust's ownership model frees request data at the end of each request scope, and there is no garbage collector to cause pauses. Memory behavior under sustained load has not been measured yet.
+**Memory.** Memory behavior under sustained load has not been measured yet. Peak RSS is also unmeasured.
 
 ---
 
@@ -393,20 +395,15 @@ readinessProbe:
 
 ## Load Testing
 
-Requires [k6](https://k6.io/docs/get-started/installation/).
+Run both local workloads with `bash k6/run.sh` on Linux with Docker, Bash, curl, Rust and Go. The runner builds Ferrum in release mode, starts a fresh local stub and gateway per workload, and exports k6 JSON summaries to `k6-results/`. The **Loopback benchmarks** workflow runs only on manual dispatch.
 
-```bash
-# Steady-state: 100 virtual users for 30 minutes (intended to check for memory growth)
-k6 run k6/steady_state.js
+| Script | Load | Sleep after each response | Passing thresholds |
+|---|---|---|---|
+| [Steady-state](k6/steady_state.js) | 100 virtual users for 30 minutes | 100 ms | p99 < 500 ms and failures < 1% |
+| [Spike](k6/spike.js) | Ramp to 500 users in 10 s, then 5,000 over 30 s, hold for 60 s and ramp down over 20 s | 50 ms | p99 < 1,000 ms and failures < 5% |
+| [Soak](k6/soak.js) | 50 users for 72 hours, excluded from the runner | 500 ms | p95 < 300 ms and failures < 0.1% |
 
-# Spike: 0 → 5,000 VUs in 10 seconds (intended to test burst handling)
-k6 run k6/spike.js
-
-# Soak: 50 VUs for 72 hours (intended to check for memory growth; no results published yet)
-k6 run k6/soak.js
-```
-
-Each test exports P50/P95/P99 latency, error rates, and throughput. Thresholds are pre-configured — the test fails if P99 exceeds 500ms.
+The scripts check HTTP 200. Steady-state also checks for `choices` or `error` in the body. None collects RSS.
 
 ---
 
@@ -461,7 +458,7 @@ ferrum/
 │
 ├── k6/
 │   ├── steady_state.js      # 100 VUs × 30 min
-│   ├── spike.js             # 0 → 5,000 VUs burst
+│   ├── spike.js             # 500 VUs at 10 s, 5,000 at 40 s
 │   └── soak.js              # 50 VUs × 72 hours
 │
 ├── deploy/
