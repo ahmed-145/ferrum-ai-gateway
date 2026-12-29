@@ -1,0 +1,24 @@
+name: Loopback benchmarks
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22.2'
+          cache: false
+      - run: bash k6/run.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: k6-summaries
+          path: k6-results/*.json
+          if-no-files-found: error

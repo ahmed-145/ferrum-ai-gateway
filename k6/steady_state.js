@@ -16,7 +16,7 @@ export const options = {
 };
 
 export default function () {
-  const url = 'http://localhost:8080/v1/chat/completions';
+  const url = __ENV.FERRUM_URL || 'http://localhost:8080/v1/chat/completions';
   const payload = JSON.stringify({
     model: 'groq/llama-3.1-8b-instant',
     messages: [
